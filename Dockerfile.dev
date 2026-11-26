@@ -1,0 +1,24 @@
+# syntax=docker.io/docker/dockerfile:1
+# Development image: Next.js dev server with HMR.
+# Used by docker-compose.dev.yml (`pnpm docker:dev`).
+
+FROM node:24-alpine
+
+RUN apk add --no-cache libc6-compat && corepack enable pnpm
+
+WORKDIR /app
+
+# Install deps in their own layer so source edits don't trigger a reinstall
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc* ./
+RUN pnpm i --frozen-lockfile
+
+COPY . .
+
+ENV NODE_ENV=development
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
+
+EXPOSE 3000
+
+CMD ["pnpm", "dev"]

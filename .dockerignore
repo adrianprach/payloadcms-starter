@@ -1,0 +1,14 @@
+.data
+.env*
+.git
+.gitignore
+README.md
+.dockerignore
+Dockerfile
+docker-compose.yml
+backups
+*.log
+.next
+node_modules
+tsconfig.tsbuildinfo
+public/media

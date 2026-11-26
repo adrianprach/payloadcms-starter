@@ -1,0 +1,61 @@
+# Production stack for the server (e.g. a DigitalOcean droplet).
+#
+#   make deploy        git pull, build, restart
+#   make logs          follow app logs
+#   make help          all commands
+#
+# Secrets (Mongo credentials, PAYLOAD_SECRET, ...) live in .env - see .env.example.
+# Name, ports and database are set with `make init`.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  starter_app:
+    container_name: starter_app
+    image: payload-starter:latest
+    build:
+      context: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_NODE_ENV: production
+      DATABASE_URL: mongodb://${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}@starter_db:27017/starter?authSource=admin
+      PORT: 3000
+      NEXT_PUBLIC_SERVER_URL: https://example.com
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./public/media:/app/public/media
+    depends_on:
+      starter_db:
+        condition: service_healthy
+    logging: *logging
+
+  starter_db:
+    container_name: starter_db
+    image: mongo:8
+    restart: unless-stopped
+    command: ['--storageEngine=wiredTiger', '--quiet']
+    # Localhost only: Docker port mappings bypass ufw, so never expose Mongo publicly.
+    # Reach it from your machine with: ssh -L 27018:127.0.0.1:27018 <server>
+    ports:
+      - '127.0.0.1:27018:27017'
+    volumes:
+      - ./.data/db:/data/db
+      - ./backups/db:/backups/db
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
+      MONGO_INITDB_DATABASE: starter
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping")']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *logging

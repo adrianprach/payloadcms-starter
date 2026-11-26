@@ -1,0 +1,86 @@
+# Local development stack: Next.js + Payload dev server (hot reload) + MongoDB.
+#
+#   make dev        start + hot reload (Ctrl+C to stop)
+#   make dev-down   stop (DB data is kept)
+#   make help       all commands
+#
+# Source edits are synced into the container by `docker compose watch`, so HMR
+# works without filesystem polling. Changing package.json / pnpm-lock.yaml
+# rebuilds the image automatically. After editing .env, re-run the command.
+
+name: payload-starter-dev
+
+services:
+  starter_app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: mongodb://starter_db:27017/payload_starter
+      PAYLOAD_SECRET: ${PAYLOAD_SECRET:-dev-secret-change-me}
+      NEXT_PUBLIC_SERVER_URL: http://localhost:3000
+    ports:
+      - '3000:3000'
+    volumes:
+      # Uploaded media persists on the host
+      - ./public/media:/app/public/media
+      # Keep the Next cache in a volume (fast, survives restarts)
+      - next-cache:/app/.next
+    depends_on:
+      starter_db:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+        - action: sync
+          path: ./public
+          target: /app/public
+          ignore:
+            - media/
+        - action: sync+restart
+          path: ./next.config.js
+          target: /app/next.config.js
+        - action: sync+restart
+          path: ./redirects.js
+          target: /app/redirects.js
+        - action: sync+restart
+          path: ./tailwind.config.mjs
+          target: /app/tailwind.config.mjs
+        - action: sync+restart
+          path: ./postcss.config.js
+          target: /app/postcss.config.js
+        - action: sync+restart
+          path: ./tsconfig.json
+          target: /app/tsconfig.json
+        - action: rebuild
+          path: ./package.json
+        - action: rebuild
+          path: ./pnpm-lock.yaml
+
+  starter_db:
+    image: mongo:8
+    command: ['--storageEngine=wiredTiger', '--quiet']
+    # Keep Mongo's JSON logs out of `make dev` output (see them with: make dev-db-logs)
+    attach: false
+    environment:
+      # Read by the backup/restore scripts to know which database to dump
+      MONGO_INITDB_DATABASE: payload_starter
+    ports:
+      - '127.0.0.1:27017:27017'
+    volumes:
+      - mongo-data:/data/db
+      - ./backups/db:/backups/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping")']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mongo-data:
+  next-cache:

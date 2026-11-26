@@ -1,0 +1,105 @@
+import {
+  AlertCircle,
+  ArrowRight,
+  Award,
+  Bell,
+  BrainCircuit,
+  Building,
+  Building2,
+  Calendar,
+  Check,
+  Clock,
+  Cog,
+  DollarSign,
+  Edit,
+  Eye,
+  EyeOff,
+  Factory,
+  Globe2,
+  Heart,
+  Home,
+  Info,
+  LeafyGreen,
+  Lock,
+  Mail,
+  MapPin,
+  Minus,
+  PencilIcon,
+  Phone,
+  Plus,
+  Search,
+  Settings,
+  Shield,
+  Star,
+  Target,
+  Trash,
+  TrendingDown,
+  TrendingUp,
+  Unlock,
+  User,
+  Users,
+  Workflow,
+  X,
+  Zap,
+} from 'lucide-react'
+
+export const ICONS = {
+  dollar: DollarSign,
+  home: Home,
+  settings: Settings,
+  user: User,
+  users: Users,
+  search: Search,
+  trendingUp: TrendingUp,
+  trendingDown: TrendingDown,
+  factory: Factory,
+  bell: Bell,
+  mapPin: MapPin,
+  clock: Clock,
+  phone: Phone,
+  mail: Mail,
+  calendar: Calendar,
+  check: Check,
+  x: X,
+  plus: Plus,
+  minus: Minus,
+  edit: Edit,
+  trash: Trash,
+  info: Info,
+  alert: AlertCircle,
+  lock: Lock,
+  unlock: Unlock,
+  eye: Eye,
+  eyeOff: EyeOff,
+  star: Star,
+  heart: Heart,
+  pencilIcon: PencilIcon,
+  leafyGreen: LeafyGreen,
+  workflow: Workflow,
+  brainCircuit: BrainCircuit,
+  none: Minus,
+  arrowRight: ArrowRight,
+  globe2: Globe2,
+  cog: Cog,
+  shield: Shield,
+  award: Award,
+  zap: Zap,
+  building: Building,
+  building2: Building2,
+  target: Target,
+}
+
+export type IconName = keyof typeof ICONS
+
+interface IconProps extends React.SVGProps<SVGSVGElement> {
+  name: IconName
+}
+
+export default function Icon({ name, ...params }: IconProps) {
+  const LucideIcon = ICONS[name]
+  if (!LucideIcon) {
+    return <>Not supported</>
+  }
+  if (name == 'none') return <svg {...params} />
+  return <LucideIcon {...params} />
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="193" height="34" viewBox="0 0 193 34" fill="none">
+  <!-- Placeholder logo: replace public/logo.svg with your own -->
+  <rect x="1" y="1" width="32" height="32" rx="8" fill="#18181b"/>
+  <path d="M10 23V11h7.5a4 4 0 0 1 0 8H14" stroke="#fafafa" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="44" y="23.5" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="17" font-weight="600" fill="#71717a">Your Logo</text>
+</svg>
