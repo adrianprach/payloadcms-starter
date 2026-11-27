@@ -1,4 +1,5 @@
-
+import fs from 'fs/promises'
+import path from 'path'
 import type { CollectionSlug, File, GlobalSlug, Payload, PayloadRequest } from 'payload'
 
 import { contactForm as contactFormData } from './contact-form'
@@ -21,9 +22,42 @@ const collections: CollectionSlug[] = [
   'form-submissions',
   'search',
 ]
-const globals: GlobalSlug[] = ['header', 'footer']
+const globals: GlobalSlug[] = ['header', 'footer', 'site']
 
 const categories = ['Hiring', 'News', 'Blog']
+
+const SEED_IMAGE_FILES = [
+  'image-post1.webp',
+  'image-post2.webp',
+  'image-post3.webp',
+  'image-hero1.webp',
+] as const
+
+const MIME_MAP: Record<string, string> = {
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+}
+
+async function verifyLocalSeedFiles(filenames: readonly string[]): Promise<void> {
+  await Promise.all(
+    filenames.map((file) => fs.access(path.resolve(process.cwd(), 'src/endpoints/seed', file))),
+  )
+}
+
+async function loadLocalSeedFile(filename: string): Promise<File> {
+  const fullPath = path.resolve(process.cwd(), 'src/endpoints/seed', filename)
+  const data = await fs.readFile(fullPath)
+  const ext = path.extname(fullPath).toLowerCase()
+
+  return {
+    name: path.basename(fullPath),
+    data,
+    mimetype: MIME_MAP[ext] || 'application/octet-stream',
+    size: data.byteLength,
+  }
+}
 
 // Next.js revalidation errors are normal when seeding the database without a server running
 // i.e. running `yarn seed` locally instead of using the admin UI within an active app
@@ -37,6 +71,9 @@ export const seed = async ({
   req: PayloadRequest
 }): Promise<void> => {
   payload.logger.info('Seeding database...')
+
+  // Fail fast if local seed images are missing before clearing collections or media on disk
+  await verifyLocalSeedFiles(SEED_IMAGE_FILES)
 
   // we need to clear the media directory before seeding
   // as well as the collections and globals
@@ -68,7 +105,7 @@ export const seed = async ({
       .map((collection) => payload.db.deleteVersions({ collection, req, where: {} })),
   )
 
-  payload.logger.info(`— Seeding demo author and user...`)
+  payload.logger.info(`— Seeding demo author and categories...`)
 
   await payload.delete({
     collection: 'users',
@@ -80,24 +117,7 @@ export const seed = async ({
     },
   })
 
-  payload.logger.info(`— Seeding media...`)
-
-  const [image1Buffer, image2Buffer, image3Buffer, hero1Buffer] = await Promise.all([
-    fetchFileByURL(
-      'https://raw.githubusercontent.com/payloadcms/payload/refs/heads/main/templates/website/src/endpoints/seed/image-post1.webp',
-    ),
-    fetchFileByURL(
-      'https://raw.githubusercontent.com/payloadcms/payload/refs/heads/main/templates/website/src/endpoints/seed/image-post2.webp',
-    ),
-    fetchFileByURL(
-      'https://raw.githubusercontent.com/payloadcms/payload/refs/heads/main/templates/website/src/endpoints/seed/image-post3.webp',
-    ),
-    fetchFileByURL(
-      'https://raw.githubusercontent.com/payloadcms/payload/refs/heads/main/templates/website/src/endpoints/seed/image-hero1.webp',
-    ),
-  ])
-
-  const [demoAuthor, image1Doc, image2Doc, image3Doc, imageHomeDoc] = await Promise.all([
+  const [demoAuthor] = await Promise.all([
     payload.create({
       collection: 'users',
       data: {
@@ -106,27 +126,7 @@ export const seed = async ({
         password: 'password',
       },
     }),
-    payload.create({
-      collection: 'media',
-      data: image1,
-      file: image1Buffer,
-    }),
-    payload.create({
-      collection: 'media',
-      data: image2,
-      file: image2Buffer,
-    }),
-    payload.create({
-      collection: 'media',
-      data: image2,
-      file: image3Buffer,
-    }),
-    payload.create({
-      collection: 'media',
-      data: imageHero1,
-      file: hero1Buffer,
-    }),
-    categories.map((category) =>
+    ...categories.map((category) =>
       payload.create({
         collection: 'categories',
         data: {
@@ -136,6 +136,47 @@ export const seed = async ({
       }),
     ),
   ])
+
+  payload.logger.info(`— Seeding media...`)
+
+  // Clear previously uploaded files on disk so re-seeding stays deterministic without filename collisions
+  const mediaDir = path.resolve(process.cwd(), 'public/media')
+  await fs.mkdir(mediaDir, { recursive: true })
+  const existingFiles = await fs.readdir(mediaDir)
+  await Promise.all(
+    existingFiles
+      .filter((name) => !name.startsWith('.'))
+      .map((name) => fs.rm(path.join(mediaDir, name), { recursive: true, force: true })),
+  )
+
+  const [image1Buffer, image2Buffer, image3Buffer, hero1Buffer] = await Promise.all([
+    loadLocalSeedFile('image-post1.webp'),
+    loadLocalSeedFile('image-post2.webp'),
+    loadLocalSeedFile('image-post3.webp'),
+    loadLocalSeedFile('image-hero1.webp'),
+  ])
+
+  // Create media sequentially so Payload's filename deduplicator never races
+  const image1Doc = await payload.create({
+    collection: 'media',
+    data: image1,
+    file: image1Buffer,
+  })
+  const image2Doc = await payload.create({
+    collection: 'media',
+    data: image2,
+    file: image2Buffer,
+  })
+  const image3Doc = await payload.create({
+    collection: 'media',
+    data: image2,
+    file: image3Buffer,
+  })
+  const imageHomeDoc = await payload.create({
+    collection: 'media',
+    data: imageHero1,
+    file: hero1Buffer,
+  })
 
   payload.logger.info(`— Seeding posts...`)
 
@@ -201,7 +242,7 @@ export const seed = async ({
 
   payload.logger.info(`— Seeding pages...`)
 
-  const [_, contactPage] = await Promise.all([
+  await Promise.all([
     payload.create({
       collection: 'pages',
       depth: 0,
@@ -230,10 +271,10 @@ export const seed = async ({
           },
           {
             link: {
-              type: "custom",
-              label: "About Us",
-              url: "#"
-            }
+              type: 'custom',
+              label: 'About Us',
+              url: '#',
+            },
           },
           {
             link: {
@@ -244,16 +285,16 @@ export const seed = async ({
           },
           {
             link: {
-              type: "custom",
-              label: "Services",
-              url: "#"
-            }
+              type: 'custom',
+              label: 'Services',
+              url: '#',
+            },
           },
           {
             link: {
               type: 'custom',
               label: 'Contact',
-              url: "#"
+              url: '#',
             },
           },
         ],
@@ -305,24 +346,4 @@ export const seed = async ({
   ])
 
   payload.logger.info('Seeded database successfully!')
-}
-
-async function fetchFileByURL(url: string): Promise<File> {
-  const res = await fetch(url, {
-    credentials: 'include',
-    method: 'GET',
-  })
-
-  if (!res.ok) {
-    throw new Error(`Failed to fetch file from ${url}, status: ${res.status}`)
-  }
-
-  const data = await res.arrayBuffer()
-
-  return {
-    name: url.split('/').pop() || `file-${Date.now()}`,
-    data: Buffer.from(data),
-    mimetype: `image/${url.split('.').pop()}`,
-    size: data.byteLength,
-  }
 }

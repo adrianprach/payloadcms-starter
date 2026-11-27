@@ -27,8 +27,25 @@ BACKUP_DIR="${BACKUP_DIR:-backups/db}"
 dc() { docker compose -f "$COMPOSE_FILE" "$@"; }
 die() { echo "Error: $*" >&2; exit 1; }
 
-dc ps --status running --services </dev/null | grep -qx starter_db \
-  || die "starter_db is not running in $COMPOSE_FILE (start the stack first)"
+dev_running=0
+if [ "$COMPOSE_FILE" = "docker-compose.yml" ] && [ -f docker-compose.dev.yml ] \
+   && docker compose -f docker-compose.dev.yml ps --status running --services </dev/null 2>/dev/null | grep -qx starter_db; then
+  dev_running=1
+fi
+
+if [ "$COMPOSE_FILE" = "docker-compose.yml" ] && [ ! -f .env ]; then
+  if [ "$dev_running" = 1 ]; then
+    die ".env is missing for production ($COMPOSE_FILE). The dev stack is running — use 'make dev-restore FILE=...' to restore into dev, or run 'make init' to create .env for production."
+  fi
+  die ".env is missing for production ($COMPOSE_FILE). Run 'make init' (or copy .env.example to .env) first."
+fi
+
+if ! dc ps --status running --services </dev/null | grep -qx starter_db; then
+  if [ "$dev_running" = 1 ]; then
+    die "starter_db is not running in $COMPOSE_FILE (dev starter_db IS running — did you mean 'make dev-restore FILE=...'?)"
+  fi
+  die "starter_db is not running in $COMPOSE_FILE (start the stack first)"
+fi
 
 DB="${DB:-$(dc exec -T starter_db printenv MONGO_INITDB_DATABASE </dev/null || true)}"
 [ -n "$DB" ] || die "could not determine target database; set DB=<name>"

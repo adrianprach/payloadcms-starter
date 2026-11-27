@@ -18,7 +18,8 @@ MONGOSH := sh -c 'if [ -n "$$MONGO_INITDB_ROOT_USERNAME" ]; then \
 
 .PHONY: help init \
   dev dev-down dev-logs dev-db-logs dev-shell dev-db dev-backup dev-restore dev-clean \
-  deploy build up down restart logs db-logs ps shell db backup restore prune
+  deploy build up down restart logs db-logs ps shell db backup restore \
+  media-backup media-restore prune
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} \
@@ -28,10 +29,10 @@ help: ## Show this help
 
 ##@ Setup
 
-init: ## Set name, prefix, ports, DB, URL [NAME= PREFIX= PORT= DEV_PORT= DB= URL=]
+init: ## Set name, prefix, ports, DB, URL, and .env [NAME= PREFIX= PORT= DEV_PORT= DB= URL= SKIP_ENV=1]
 	@scripts/init_project.sh $(if $(NAME),--name $(NAME)) $(if $(PREFIX),--prefix $(PREFIX)) \
 	  $(if $(PORT),--port $(PORT)) $(if $(DEV_PORT),--dev-port $(DEV_PORT)) $(if $(DB),--db $(DB)) $(if $(URL),--url $(URL)) \
-	  $(if $(DRY_RUN),--dry-run) $(if $(YES),--yes)
+	  $(if $(SKIP_ENV),--skip-env) $(if $(DRY_RUN),--dry-run) $(if $(YES),--yes)
 
 ##@ Development (http://localhost:3000)
 
@@ -103,3 +104,11 @@ restore: ## Restore a backup into production [FILE=...]
 prune: ## Remove dangling images and build cache older than a week
 	docker image prune -f
 	docker builder prune -f --filter until=168h
+
+##@ Media (public/media — shared by dev and prod)
+
+media-backup: ## Back up public/media to backups/media/ (keeps newest 14, KEEP=N)
+	scripts/backup_media.sh
+
+media-restore: ## Restore public/media from backups/media/ & fix ownership [FILE=...]
+	scripts/restore_media.sh $(FILE)
