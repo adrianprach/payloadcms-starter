@@ -1,303 +1,342 @@
-# Payload Website Template
+# Payload CMS + Next.js Website Starter
 
-This is the official [Payload Website Template](https://github.com/payloadcms/payload/blob/main/templates/website). Use it to power websites, blogs, or portfolios from small to enterprise. This repo includes a fully-working backend, enterprise-grade admin panel, and a beautifully designed, production-ready website.
+A production-ready [Payload CMS](https://payloadcms.com/) + [Next.js App Router](https://nextjs.org/) website starter pre-configured with MongoDB (Docker), standalone Docker builds, automated database and media backup/restore scripts, project initialization (`make init`), SEO, search, redirects, forms, and layout-builder blocks.
 
-This template is right for you if you are working on:
+## Table of Contents
 
-- A personal or enterprise-grade website, blog, or portfolio
-- A content publishing platform with a fully featured publication workflow
-- Exploring the capabilities of Payload
+- [Quick Start & Initialization](#quick-start--initialization)
+- [Dev vs. Prod Storage Layout](#dev-vs-prod-storage-layout)
+- [Command Reference](#command-reference)
+- [Deploying to Production](#deploying-to-production)
+- [Backing Up Database & Media](#backing-up-database--media)
+- [Restoring Database & Media](#restoring-database--media)
+- [Example Use Cases](#example-use-cases)
+- [Seed Behavior & Credentials](#seed-behavior--credentials)
+- [Architecture & Payload CMS Features](#architecture--payload-cms-features)
 
-Core features:
+---
 
-- [Pre-configured Payload Config](#how-it-works)
-- [Authentication](#users-authentication)
-- [Access Control](#access-control)
-- [Layout Builder](#layout-builder)
-- [Draft Preview](#draft-preview)
-- [Live Preview](#live-preview)
-- [On-demand Revalidation](#on-demand-revalidation)
-- [SEO](#seo)
-- [Search](#search)
-- [Redirects](#redirects)
-- [Jobs and Scheduled Publishing](#jobs-and-scheduled-publish)
-- [Website](#website)
+## Quick Start & Initialization
 
-## Quick Start
+### 1. Initialize Project & `.env`
 
-To spin up this example locally, follow these steps:
-
-### Clone
-
-If you have not done so already, you need to have standalone copy of this repo on your machine. If you've already cloned this repo, skip to [Development](#development).
-
-Use the `create-payload-app` CLI to clone this template directly to your machine:
+Run `make init` to configure project identity, container names, ports, database names, and `.env` secrets in one step:
 
 ```bash
-pnpx create-payload-app my-project -t website
+# Interactive (prompts for project values and missing .env credentials/secrets)
+make init
 ```
 
-### Development
+Or configure everything non-interactively (any missing secrets are auto-generated with `openssl rand -hex`, written to `.env` with mode `600`, and validated via `docker compose config -q`):
 
-1. First [clone the repo](#clone) if you have not done so already
-1. `cd my-project && cp .env.example .env` to copy the example environment variables
-1. `pnpm install && pnpm dev` to install dependencies and start the dev server
-1. open `http://localhost:3000` to open the app in your browser
+```bash
+make init NAME=acme PORT=3100 DEV_PORT=3100 DB=acme_db URL=https://acme.com YES=1
+```
 
-That's it! Changes made in `./src` will be reflected in your app. Follow the on-screen instructions to login and create your first admin user. Then check out [Production](#production) once you're ready to build and serve your app, and [Deployment](#deployment) when you're ready to go live.
+Useful flags:
+- `DRY_RUN=1` — preview changes without modifying tracked files or `.env`.
+- `YES=1` — skip prompts and auto-generate missing required `.env` values (`MONGO_ROOT_USERNAME=admin`, URL-safe `MONGO_ROOT_PASSWORD`, `PAYLOAD_SECRET`, `CRON_SECRET`, `PREVIEW_SECRET`).
+- `SKIP_ENV=1` — update Compose/Makefile project names/ports only without creating or editing `.env`.
+- Running `make init` again later preserves all existing `.env` values and only fills missing/placeholder entries.
 
-## How it works
+### 2. Start Local Development
 
-The Payload config is tailored specifically to the needs of most websites. It is pre-configured in the following ways:
+```bash
+make dev
+```
+
+This starts the `payload-starter-dev` stack (`starter_app` with hot-reload + `docker compose watch`, and `starter_db` MongoDB 8) at `http://localhost:3000`. Open `/admin` to create your first admin user or seed sample content.
+
+*(You can also run without Docker using `pnpm install && pnpm dev`, with local `DATABASE_URL=mongodb://127.0.0.1/payload_starter` and `NEXT_PUBLIC_SERVER_URL=http://localhost:3000` in `.env`.)*
+
+---
+
+## Dev vs. Prod Storage Layout
+
+Dev and production keep completely separate MongoDB databases and data stores, while sharing `./public/media/` on the host:
+
+| Stack | Compose file | App container | DB container | Database | Mongo storage | Host Mongo port |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Dev** | `docker-compose.dev.yml` | `starter_app` (watch/HMR) | `starter_db` (no auth) | `payload_starter` | Docker volume `payload-starter-dev_mongo-data` | `127.0.0.1:27017` |
+| **Prod** | `docker-compose.yml` | `starter_app` (standalone) | `starter_db` (root auth) | `starter` | Bind directory `./.data/db` | `127.0.0.1:27018` |
+
+Both stacks mount `./public/media:/app/public/media`. MongoDB backups (`backups/db/*.archive.gz`) **do not** include uploaded files in `public/media/` — use `make media-backup` / `make media-restore` whenever migrating data between machines.
+
+---
+
+## Command Reference
+
+Run `make` or `make help` to list every shortcut from [Makefile](Makefile):
+
+| Command | Purpose |
+| --- | --- |
+| `make init` | Configure project name, prefix, ports, DB, URL, and create/fill `.env` |
+| `make dev` / `make dev-down` | Start / stop dev stack with hot reload (data preserved) |
+| `make dev-logs` / `make dev-db-logs` | Stream dev app / MongoDB logs |
+| `make dev-shell` / `make dev-db` | Open shell in dev `starter_app` or `mongosh` in dev `starter_db` |
+| `make dev-backup` / `make dev-restore [FILE=...]` | Back up or restore the **dev** database |
+| `make dev-clean` | Stop dev stack and **delete** dev DB + `.next` cache volumes |
+| `make deploy` | Server deploy: `git pull --ff-only`, build image, restart containers, prune old images |
+| `make up` / `make down` / `make build` / `make restart` | Manage local/remote **prod** containers (`docker-compose.yml`) |
+| `make ps` / `make logs` / `make db-logs` | Check prod status and logs |
+| `make shell` / `make db` | Open shell in prod `starter_app` or `mongosh` in prod `starter_db` |
+| `make backup` / `make restore [FILE=...]` | Back up or restore the **prod** database |
+| `make media-backup` / `make media-restore [FILE=...]` | Archive or restore `public/media/` (fixes `nextjs:nodejs` ownership automatically) |
+| `make prune` | Remove dangling Docker images and build cache older than 7 days |
+
+---
+
+## Deploying to Production
+
+### First-Time Server Setup (VPS / Droplet)
+
+```bash
+git clone <your-repo-url> /path/to/app
+cd /path/to/app
+
+# 1. Configure project settings (or confirm defaults) and create .env
+make init
+
+# 2. Verify .env secrets, build the standalone image, and start starter_app + starter_db
+make deploy
+```
+
+`scripts/deploy.sh` checks that `.env` exists and `MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD`, and `PAYLOAD_SECRET` are non-placeholder, builds `starter_app`, swaps the container with minimal downtime, and prunes dangling images.
+
+### Routine Code Deploys
+
+1. Push commits from your machine: `git push`
+2. Pull, rebuild, and swap containers on the server:
+   ```bash
+   ssh <user>@<server> "cd /path/to/app && make deploy"
+   ```
+   *(If you already pulled changes or deployed code without git on the server, run `./scripts/deploy.sh --no-pull`.)*
+
+### Accessing Production Database & Logs Remotely
+
+```bash
+# View container status & logs
+ssh <user>@<server> "cd /path/to/app && make ps && make logs"
+
+# Open mongosh inside the prod container
+ssh -t <user>@<server> "cd /path/to/app && make db"
+
+# Forward prod MongoDB safely over SSH (never expose 27018 publicly in UFW/firewall)
+ssh -L 27018:127.0.0.1:27018 <user>@<server>
+```
+
+---
+
+## Backing Up Database & Media
+
+### Production Backups
+
+```bash
+make backup         # Writes backups/db/starter_<timestamp>.archive.gz (keeps newest 14)
+make media-backup   # Writes backups/media/media_<timestamp>.tar.gz (keeps newest 14)
+```
+
+- Customize retention with `KEEP=N` (e.g. `KEEP=30 make backup`, or `KEEP=0` to keep all).
+- Timestamped retention only prunes auto-named `media_<ts>.tar.gz` / `<db>_<ts>.archive.gz` files; manually named files (such as `custom.tar.gz`) are left untouched.
+- `make media-backup` works on both macOS (`bsdtar --no-xattrs`, `COPYFILE_DISABLE=1`) and Linux without `.DS_Store` or `._*` metadata files.
+
+### Dev Backups
+
+```bash
+make dev-backup     # Writes backups/db/payload_starter_<timestamp>.archive.gz
+make media-backup   # Back up shared public/media/
+```
+
+If you accidentally run `make backup` while `.env` is missing or only the dev stack is running, the script aborts with a clear message pointing to `make dev-backup` or `make init`.
+
+### Nightly Automated Backups (Cron on Prod)
+
+Add a cron job (`crontab -e`) on the production server to back up both MongoDB and uploaded media daily:
+
+```cron
+0 3 * * * cd /path/to/app && make backup >> backups/backup.log 2>&1 && make media-backup >> backups/backup.log 2>&1
+```
+
+---
+
+## Restoring Database & Media
+
+### Database Restore (`make restore` / `make dev-restore`)
+
+```bash
+# Interactive picker (newest archive first)
+make restore
+
+# Specific archive file
+make restore FILE=backups/db/starter_20261127_030000.archive.gz
+
+# Restore into dev instead of prod
+make dev-restore FILE=backups/db/starter_20261127_030000.archive.gz
+
+# Skip confirmation prompt (for automation)
+FORCE=1 make restore FILE=backups/db/starter_20261127_030000.archive.gz
+```
+
+What `scripts/restore_mongodb.sh` does automatically:
+1. Prompts you to type the target DB name (`starter` in prod, `payload_starter` in dev) unless `FORCE=1`.
+2. Takes a **safety backup** (`KEEP=0`) of the target DB before overwriting it.
+3. Drops the target DB cleanly and restores with `--nsFrom` -> `--nsTo`, so backups copied from **dev -> prod** (`payload_starter` -> `starter`) or **prod -> dev** (`starter` -> `payload_starter`) are renamed on the fly.
+4. When targeting prod and `starter_app` is running, forces a recreate of `starter_app` (`docker compose up -d --no-deps --force-recreate starter_app`) so Next.js ISR cached pages re-render from the restored data.
+
+### Media Restore (`make media-restore`)
+
+```bash
+# Interactive picker from backups/media/
+make media-restore
+
+# Specific media archive
+make media-restore FILE=backups/media/media_20261127_030000.tar.gz
+
+# Non-interactive
+FORCE=1 make media-restore FILE=backups/media/media_20261127_030000.tar.gz
+```
+
+What `scripts/restore_media.sh` does automatically:
+1. Verifies `gzip -t` and `tar -tzf` integrity **before** deleting any current media files.
+2. Accepts both flat archives (`media_<ts>.tar.gz`) and `media/`-prefixed archives (`tar -czf ... -C public media`).
+3. Takes a safety backup of `public/media/` before replacing it.
+4. If `starter_app` is running (prod or dev), streams the archive into the container and sets `chown -R nextjs:nodejs /app/public/media` (`1001:1001`) so Payload Admin can continue modifying uploaded files on Linux/VPS hosts.
+
+---
+
+## Example Use Cases
+
+### Case 1: Copy Local Dev Content & Media to Remote Production
+
+Suppose you edited pages and uploaded new images in local dev (`make dev`) and want to push both code changes and content/media to your VPS:
+
+```bash
+# 1. On your Mac: commit/push any code or block schema changes, and create dev backups
+git push
+make dev-backup
+make media-backup
+
+# 2. Deploy the new code on the server first (so prod has matching collections/blocks)
+ssh <user>@<server> "cd /path/to/app && make deploy"
+
+# 3. Copy backups/ to the remote server (omit --delete so server safety backups stay safe)
+rsync -avz backups/ <user>@<server>:/path/to/app/backups/
+
+# 4. On the remote server: restore media first, then restore DB (also refreshes ISR cache)
+ssh -t <user>@<server> "cd /path/to/app && make media-restore && make restore"
+```
+
+> If your dev database contained demo users (e.g., `demo-author@example.com`), remove or update their passwords in `/admin` after restoring to production.
+
+---
+
+### Case 2: Pull Production Data & Media Down to Local Dev
+
+Great for debugging a production layout or testing migrations safely on your Mac:
+
+```bash
+# 1. On the remote server: take fresh snapshots
+ssh <user>@<server> "cd /path/to/app && make backup && make media-backup"
+
+# 2. Download backups to your Mac
+rsync -avz <user>@<server>:/path/to/app/backups/ backups/
+
+# 3. Ensure local dev stack is running, then restore media + DB into dev
+make dev-backup                 # optional safety snapshot of local dev first
+make media-restore              # select latest media archive from prod
+make dev-restore                # select latest starter_*.archive.gz; auto-renames starter -> payload_starter
+```
+
+---
+
+### Case 3: Preview the Production Container Locally Using Dev Data
+
+Test the exact compiled standalone `Dockerfile` build with your local dev content before deploying:
+
+```bash
+# 1. Snapshot dev DB (public/media/ is already shared on disk between dev & prod)
+make dev-backup
+
+# 2. Stop dev so port 3000 is free (your dev DB volume is kept)
+make dev-down
+
+# 3. Ensure .env exists (creates missing secrets if needed), then start prod containers
+make init
+make up
+
+# 4. Restore the dev DB backup into local prod DB (renames payload_starter -> starter)
+make restore FILE=backups/db/payload_starter_<timestamp>.archive.gz
+```
+
+*(Note: `docker-compose.yml` defaults `NEXT_PUBLIC_SERVER_URL` to your production domain; if you temporarily change it in `docker-compose.yml` to `http://localhost:3000` for local testing, revert it before pushing.)*
+
+When done testing prod locally, switch back anytime:
+
+```bash
+make down
+make dev
+```
+
+---
+
+### Case 4: Bootstrap a New Client Project from This Starter
+
+```bash
+git clone <starter-repo-url> acme-web && cd acme-web
+make init NAME=acme PORT=3100 DEV_PORT=3100 DB=acme_db URL=https://acme.com
+make dev
+```
+
+`make init` updates `docker-compose.yml`, `docker-compose.dev.yml`, `Makefile`, `package.json`, and all `scripts/*.sh` prefixes (`acme_app` / `acme_db`), generates `.env`, and validates both compose files automatically.
+
+---
+
+## Seed Behavior & Credentials
+
+- Clicking **Seed your database** in `/admin` calls `POST /next/seed` ([src/endpoints/seed/index.ts](src/endpoints/seed/index.ts)).
+- Seed images (`src/endpoints/seed/*.webp`) are bundled into the production image in [Dockerfile](Dockerfile) and checked via `verifyLocalSeedFiles` **before** clearing any collections, globals, or `public/media/`, so missing files fail safely without wiping data.
+- Default seeded user: `demo-author@example.com` / `password`.
+- **Warning:** seeding is destructive — it clears `pages`, `posts`, `media`, `categories`, `forms`, `form-submissions`, `search`, and globals (`header`, `footer`, `site`).
+
+---
+
+## Architecture & Payload CMS Features
 
 ### Collections
 
-See the [Collections](https://payloadcms.com/docs/configuration/collections) docs for details on how to extend this functionality.
-
-- #### Users (Authentication)
-
-  Users are auth-enabled collections that have access to the admin panel and unpublished content. See [Access Control](#access-control) for more details.
-
-  For additional help, see the official [Auth Example](https://github.com/payloadcms/payload/tree/main/examples/auth) or the [Authentication](https://payloadcms.com/docs/authentication/overview#authentication-overview) docs.
-
-- #### Posts
-
-  Posts are used to generate blog posts, news articles, or any other type of content that is published over time. All posts are layout builder enabled so you can generate unique layouts for each post using layout-building blocks, see [Layout Builder](#layout-builder) for more details. Posts are also draft-enabled so you can preview them before publishing them to your website, see [Draft Preview](#draft-preview) for more details.
-
-- #### Pages
-
-  All pages are layout builder enabled so you can generate unique layouts for each page using layout-building blocks, see [Layout Builder](#layout-builder) for more details. Pages are also draft-enabled so you can preview them before publishing them to your website, see [Draft Preview](#draft-preview) for more details.
-
-- #### Media
-
-  This is the uploads enabled collection used by pages, posts, and projects to contain media like images, videos, downloads, and other assets. It features pre-configured sizes, focal point and manual resizing to help you manage your pictures.
-
-- #### Categories
-
-  A taxonomy used to group posts together. Categories can be nested inside of one another, for example "News > Technology". See the official [Payload Nested Docs Plugin](https://payloadcms.com/docs/plugins/nested-docs) for more details.
+- **`users`**: Auth-enabled admin/editor users.
+- **`pages`**: Draft/version-enabled pages with layout builder blocks, hero variants, SEO metadata, and on-demand revalidation hooks.
+- **`posts`**: Draft/version-enabled blog posts with rich-text content, related posts, categories, and ISR revalidation.
+- **`media`**: Upload collection storing assets in `public/media/` with responsive image sizes (`thumbnail`, `square`, `small`, `medium`, `large`, `xlarge`, `og`) and focal-point cropping.
+- **`categories`**: Nested taxonomy via `@payloadcms/plugin-nested-docs`.
 
 ### Globals
 
-See the [Globals](https://payloadcms.com/docs/configuration/globals) docs for details on how to extend this functionality.
+- **`header`**: Navigation items, icons, grouping, and links.
+- **`footer`**: Quick links and footer configuration.
+- **`site`**: Site title, description, contact metadata, and social links (`src/Site/config.ts`).
 
-- `Header`
+### Core Platform Capabilities
 
-  The data required by the header on your front-end like nav links.
+- **Access control**: Published documents (`_status: 'published'`) are readable publicly; mutations and draft reads require authentication.
+- **Draft Preview & Live Preview**: Versioned drafts + preview route + responsive breakpoints (`mobile`, `tablet`, `desktop`) inside Payload Admin.
+- **On-Demand Revalidation**: `afterChange` / `afterDelete` hooks call `revalidatePath` / `revalidateTag` for Next.js App Router pages and globals (`Header`, `Footer`, `Site`).
+- **Plugins**: `@payloadcms/plugin-seo`, `@payloadcms/plugin-search`, `@payloadcms/plugin-redirects`, `@payloadcms/plugin-form-builder`, `@payloadcms/plugin-nested-docs`, `@payloadcms/email-resend`, and scheduled publishing via Payload Jobs (`CRON_SECRET`).
 
-- `Footer`
+### Source Layout
 
-  Same as above but for the footer of your site.
-
-## Access control
-
-Basic access control is setup to limit access to various content based based on publishing status.
-
-- `users`: Users can access the admin panel and create or edit content.
-- `posts`: Everyone can access published posts, but only users can create, update, or delete them.
-- `pages`: Everyone can access published pages, but only users can create, update, or delete them.
-
-For more details on how to extend this functionality, see the [Payload Access Control](https://payloadcms.com/docs/access-control/overview#access-control) docs.
-
-## Layout Builder
-
-Create unique page layouts for any type of content using a powerful layout builder. This template comes pre-configured with the following layout building blocks:
-
-- Hero
-- Content
-- Media
-- Call To Action
-- Archive
-
-Each block is fully designed and built into the front-end website that comes with this template. See [Website](#website) for more details.
-
-## Lexical editor
-
-A deep editorial experience that allows complete freedom to focus just on writing content without breaking out of the flow with support for Payload blocks, media, links and other features provided out of the box. See [Lexical](https://payloadcms.com/docs/rich-text/overview) docs.
-
-## Draft Preview
-
-All posts and pages are draft-enabled so you can preview them before publishing them to your website. To do this, these collections use [Versions](https://payloadcms.com/docs/configuration/collections#versions) with `drafts` set to `true`. This means that when you create a new post, project, or page, it will be saved as a draft and will not be visible on your website until you publish it. This also means that you can preview your draft before publishing it to your website. To do this, we automatically format a custom URL which redirects to your front-end to securely fetch the draft version of your content.
-
-Since the front-end of this template is statically generated, this also means that pages, posts, and projects will need to be regenerated as changes are made to published documents. To do this, we use an `afterChange` hook to regenerate the front-end when a document has changed and its `_status` is `published`.
-
-For more details on how to extend this functionality, see the official [Draft Preview Example](https://github.com/payloadcms/payload/tree/examples/draft-preview).
-
-## Live preview
-
-In addition to draft previews you can also enable live preview to view your end resulting page as you're editing content with full support for SSR rendering. See [Live preview docs](https://payloadcms.com/docs/live-preview/overview) for more details.
-
-## On-demand Revalidation
-
-We've added hooks to collections and globals so that all of your pages, posts, footer, or header changes will automatically be updated in the frontend via on-demand revalidation supported by Nextjs.
-
-> Note: if an image has been changed, for example it's been cropped, you will need to republish the page it's used on in order to be able to revalidate the Nextjs image cache.
-
-## SEO
-
-This template comes pre-configured with the official [Payload SEO Plugin](https://payloadcms.com/docs/plugins/seo) for complete SEO control from the admin panel. All SEO data is fully integrated into the front-end website that comes with this template. See [Website](#website) for more details.
-
-## Search
-
-This template also pre-configured with the official [Payload Search Plugin](https://payloadcms.com/docs/plugins/search) to showcase how SSR search features can easily be implemented into Next.js with Payload. See [Website](#website) for more details.
-
-## Redirects
-
-If you are migrating an existing site or moving content to a new URL, you can use the `redirects` collection to create a proper redirect from old URLs to new ones. This will ensure that proper request status codes are returned to search engines and that your users are not left with a broken link. This template comes pre-configured with the official [Payload Redirects Plugin](https://payloadcms.com/docs/plugins/redirects) for complete redirect control from the admin panel. All redirects are fully integrated into the front-end website that comes with this template. See [Website](#website) for more details.
-
-## Jobs and Scheduled Publish
-
-We have configured [Scheduled Publish](https://payloadcms.com/docs/versions/drafts#scheduled-publish) which uses the [jobs queue](https://payloadcms.com/docs/jobs-queue/jobs) in order to publish or unpublish your content on a scheduled time. The tasks are run on a cron schedule and can also be run as a separate instance if needed.
-
-> Note: When deployed on Vercel, depending on the plan tier, you may be limited to daily cron only.
-
-## Website
-
-This template includes a beautifully designed, production-ready front-end built with the [Next.js App Router](https://nextjs.org), served right alongside your Payload app in a instance. This makes it so that you can deploy both your backend and website where you need it.
-
-Core features:
-
-- [Next.js App Router](https://nextjs.org)
-- [TypeScript](https://www.typescriptlang.org)
-- [React Hook Form](https://react-hook-form.com)
-- [Payload Admin Bar](https://github.com/payloadcms/payload/tree/main/packages/admin-bar)
-- [TailwindCSS styling](https://tailwindcss.com/)
-- [shadcn/ui components](https://ui.shadcn.com/)
-- User Accounts and Authentication
-- Fully featured blog
-- Publication workflow
-- Dark mode
-- Pre-made layout building blocks
-- SEO
-- Search
-- Redirects
-- Live preview
-
-### Cache
-
-Although Next.js includes a robust set of caching strategies out of the box, Payload Cloud proxies and caches all files through Cloudflare using the [Official Cloud Plugin](https://www.npmjs.com/package/@payloadcms/payload-cloud). This means that Next.js caching is not needed and is disabled by default. If you are hosting your app outside of Payload Cloud, you can easily reenable the Next.js caching mechanisms by removing the `no-store` directive from all fetch requests in `./src/app/_api` and then removing all instances of `export const dynamic = 'force-dynamic'` from pages files, such as `./src/app/(pages)/[slug]/page.tsx`. For more details, see the official [Next.js Caching Docs](https://nextjs.org/docs/app/building-your-application/caching).
-
-## Development
-
-To spin up this example locally, follow the [Quick Start](#quick-start). Then [Seed](#seed) the database with a few pages, posts, and projects.
-
-### Working with Postgres
-
-Postgres and other SQL-based databases follow a strict schema for managing your data. In comparison to our MongoDB adapter, this means that there's a few extra steps to working with Postgres.
-
-Note that often times when making big schema changes you can run the risk of losing data if you're not manually migrating it.
-
-#### Local development
-
-Ideally we recommend running a local copy of your database so that schema updates are as fast as possible. By default the Postgres adapter has `push: true` for development environments. This will let you add, modify and remove fields and collections without needing to run any data migrations.
-
-If your database is pointed to production you will want to set `push: false` otherwise you will risk losing data or having your migrations out of sync.
-
-#### Migrations
-
-[Migrations](https://payloadcms.com/docs/database/migrations) are essentially SQL code versions that keeps track of your schema. When deploy with Postgres you will need to make sure you create and then run your migrations.
-
-Locally create a migration
-
-```bash
-pnpm payload migrate:create
+```text
+src/
+├── app/
+│   ├── (frontend)/        # Public Next.js App Router pages & /next/seed route
+│   └── (payload)/         # Payload Admin & REST/GraphQL endpoints
+├── blocks/                # Composable layout-builder blocks & RenderBlocks.tsx
+├── collections/           # Pages, Posts, Media, Categories, Users
+├── components/            # Shared UI, Logo, Icon, BeforeLogin, Link
+├── endpoints/seed/        # Local offline-safe seed script & seed images
+├── Footer/                # Footer global config & components
+├── Header/                # Header global config & navigation components
+├── heros/                 # Page & post hero variants
+├── Site/                  # Site global config
+└── payload.config.ts      # Payload CMS configuration (MongoDB + Resend)
 ```
-
-This creates the migration files you will need to push alongside with your new configuration.
-
-On the server after building and before running `pnpm start` you will want to run your migrations
-
-```bash
-pnpm payload migrate
-```
-
-This command will check for any migrations that have not yet been run and try to run them and it will keep a record of migrations that have been run in the database.
-
-### Docker
-
-Alternatively, you can use [Docker](https://www.docker.com) to spin up this template locally. To do so, follow these steps:
-
-1. Follow [steps 1 and 2 from above](#development), the docker-compose file will automatically use the `.env` file in your project root
-1. Next run `docker-compose up`
-1. Follow [steps 4 and 5 from above](#development) to login and create your first admin user
-
-That's it! The Docker instance will help you get up and running quickly while also standardizing the development environment across your teams.
-
-### Seed
-
-To seed the database with a few pages, posts, and projects you can click the 'seed database' link from the admin panel.
-
-The seed script will also create a demo user for demonstration purposes only:
-
-- Demo Author
-  - Email: `demo-author@payloadcms.com`
-  - Password: `password`
-
-> NOTICE: seeding the database is destructive because it drops your current database to populate a fresh one from the seed template. Only run this command if you are starting a new project or can afford to lose your current data.
-
-## Production
-
-To run Payload in production, you need to build and start the Admin panel. To do so, follow these steps:
-
-1. Invoke the `next build` script by running `pnpm build` or `npm run build` in your project root. This creates a `.next` directory with a production-ready admin bundle.
-1. Finally run `pnpm start` or `npm run start` to run Node in production and serve Payload from the `.build` directory.
-1. When you're ready to go live, see Deployment below for more details.
-
-### Deploying to Vercel
-
-This template can also be deployed to Vercel for free. You can get started by choosing the Vercel DB adapter during the setup of the template or by manually installing and configuring it:
-
-```bash
-pnpm add @payloadcms/db-vercel-postgres
-```
-
-```ts
-// payload.config.ts
-import { vercelPostgresAdapter } from '@payloadcms/db-vercel-postgres'
-
-export default buildConfig({
-  // ...
-  db: vercelPostgresAdapter({
-    pool: {
-      connectionString: process.env.POSTGRES_URL || '',
-    },
-  }),
-  // ...
-```
-
-We also support Vercel's blob storage:
-
-```bash
-pnpm add @payloadcms/storage-vercel-blob
-```
-
-```ts
-// payload.config.ts
-import { vercelBlobStorage } from '@payloadcms/storage-vercel-blob'
-
-export default buildConfig({
-  // ...
-  plugins: [
-    vercelBlobStorage({
-      collections: {
-        [Media.slug]: true,
-      },
-      token: process.env.BLOB_READ_WRITE_TOKEN || '',
-    }),
-  ],
-  // ...
-```
-
-There is also a simplified [one click deploy](https://github.com/payloadcms/payload/tree/templates/with-vercel-postgres) to Vercel should you need it.
-
-### Self-hosting
-
-Before deploying your app, you need to:
-
-1. Ensure your app builds and serves in production. See [Production](#production) for more details.
-2. You can then deploy Payload as you would any other Node.js or Next.js application either directly on a VPS, DigitalOcean's Apps Platform, via Coolify or more. More guides coming soon.
-
-You can also deploy your app manually, check out the [deployment documentation](https://payloadcms.com/docs/production/deployment) for full details.
-
-## Questions
-
-If you have any issues or questions, reach out to us on [Discord](https://discord.com/invite/payload) or start a [GitHub discussion](https://github.com/payloadcms/payload/discussions).
